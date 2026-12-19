@@ -273,7 +273,11 @@
  17.03.26:  - Hardi: New compiler switch NO_SERIAL_OPTPUT which saves 175 bytes RAN and 980 bytes FLASH
  07.05.26:  - Juergen: fixed not working status storage on PICO platform
               extract platform dependent persistence code into separate header file "persistence.h"
-	      add support of extensions interface V2
+              add support of extensions interface V2
+ 10.12.26:  - Juergen: fix for https://github.com/haroldlinke/WebMLL/pull/128
+ 20.12.26:  - Juergen: extensions.loop() runs at the end of MLLMainLoop() in the thread of MobaLedLib.Update() (Nano/Pico: from loop(), ESP32: in MLLTask)
+              extensions.loop2() runs only on ESP32 in loop() (core 1). Before: loop() in loop(), loop2() in MLLTask (Set_Input() could hit the middle of Update() on ESP32)
+              clearLeds(256) replaced by showColor(CRGB(0, 0, 0), 256, 0) (clears the LED chain without using leds[])
 */
 
 #include <Arduino.h>
@@ -989,12 +993,13 @@ uint8_t Handle_Command(uint8_t Type, const uint8_t* arguments, bool process)
           {
           for (uint8_t cnt = 0; cnt < InCnt; cnt++)
               {
-              MobaLedLib.Set_Input(TargetValueId + cnt, status & 0x01);
+              Set_Input(TargetValueId + cnt, status & 0x01);
               status = status >> 1;
               }
           }
      else {
-          MobaLedLib.Set_Input(TargetValueId + status, 1);
+          Set_Input(TargetValueId + status, 1);
+          Set_Input(TargetValueId + status, 0);   // Update() vor dem Loslassen, weil der Eingang sonst TURNED_ON ist
           }
      return false;
    }
@@ -1525,7 +1530,7 @@ void setup(){
 		CLEDController& controller = FastLED.addLeds<NEOPIXEL, LED_DO_PIN>(leds, NUM_LEDS); // Initialize the FastLED library
 	#endif
 
-    controller.clearLeds(256);                                                                                // 13.04.20: Uses only 12 Bytes!
+    controller.showColor(CRGB(0, 0, 0), 256, 0);   // löscht die LED-Kette ohne leds[] (statt clearLeds(256))
 
     #ifdef COLOR_CORRECTION                                                                                   // 17.04.20:  New feature from Juergen
       controller.setCorrection(COLOR_CORRECTION); // Attention: Can't be used with Servos, Sound Modules, Charliplexing, ...
@@ -2293,8 +2298,8 @@ if ((millis()-lastMillis)>=10000)
 #ifdef Additional_Loop_Proc2						// 08.10.21: Juergen: add low priority loop, on multi core platforms running on separate core
   Additional_Loop_Proc2();                                                                                        // 26.09.21: Juergen
 #endif
-#if defined(MLL_EXTENSIONS_COUNT)
-  extensions.loop(MobaLedLib);
+#if defined(ESP32) && defined(MLL_EXTENSIONS_COUNT)                                                           // v6.38: loop2() der Erweiterungen auf Kern 1 (ESP32), also nicht im Thread von MobaLedLib.Update()
+  extensions.loop2(MobaLedLib);
 #endif
 }
 
@@ -2311,9 +2316,6 @@ void MLLTask( void * parameter )
 #endif
     yield();
     delay (1);
-#if defined(MLL_EXTENSIONS_COUNT)
-    extensions.loop2(MobaLedLib);
-#endif
   }
 }
 #endif
@@ -2402,4 +2404,8 @@ void MLLMainLoop(){
   #if defined SEND_INPUTS                                                                                     // 28.11.20: Juergen 21.03.23: move after Update_LED2Var to avoid sending two changes
      Send_Inputs('*', false);
   #endif
+
+#if defined(MLL_EXTENSIONS_COUNT)                                                                             // v6.38: loop() der Erweiterungen im Thread von MobaLedLib.Update() (ESP32: MLLTask, Nano/Pico: loop())
+  extensions.loop(MobaLedLib);
+#endif
 }
