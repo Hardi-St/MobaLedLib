@@ -273,8 +273,11 @@
  17.03.26:  - Hardi: New compiler switch NO_SERIAL_OPTPUT which saves 175 bytes RAN and 980 bytes FLASH
  07.05.26:  - Juergen: fixed not working status storage on PICO platform
               extract platform dependent persistence code into separate header file "persistence.h"
-	      add support of extensions interface V2
+              add support of extensions interface V2
  10.12.26:  - Juergen: fix for https://github.com/haroldlinke/WebMLL/pull/128
+ 20.12.26:  - Juergen: extensions.loop() runs at the end of MLLMainLoop() in the thread of MobaLedLib.Update() (Nano/Pico: from loop(), ESP32: in MLLTask)
+              extensions.loop2() runs only on ESP32 in loop() (core 1). Before: loop() in loop(), loop2() in MLLTask (Set_Input() could hit the middle of Update() on ESP32)
+              clearLeds(256) replaced by showColor(CRGB(0, 0, 0), 256, 0) (clears the LED chain without using leds[])
 */
 
 #include <Arduino.h>
@@ -2401,6 +2404,7 @@ void MLLMainLoop(){
   #if defined SEND_INPUTS                                                                                     // 28.11.20: Juergen 21.03.23: move after Update_LED2Var to avoid sending two changes
      Send_Inputs('*', false);
   #endif
+
 #if defined(MLL_EXTENSIONS_COUNT)                                                                             // v6.38: loop() der Erweiterungen im Thread von MobaLedLib.Update() (ESP32: MLLTask, Nano/Pico: loop())
   extensions.loop(MobaLedLib);
 #endif
