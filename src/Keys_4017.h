@@ -256,7 +256,8 @@ void Keys_4017_Setup()
   timerAlarmWrite(timer, 100000/(_MAX_CTR_CHANNELS), true);
   timerAlarmEnable(timer);
 #elif defined(ARDUINO_RASPBERRY_PI_PICO)         // Add Pico Support, 21.04.2021 Juergen 
-  add_repeating_timer_ms(100/(_MAX_CTR_CHANNELS), TimerInt1, NULL, &timer);
+  // Minimum 1 ms: above 100 channels 100/(_MAX_CTR_CHANNELS) is 0 and the SDK would use a period of 1 us
+  add_repeating_timer_ms((_MAX_CTR_CHANNELS) > 100 ? 1 : 100/(_MAX_CTR_CHANNELS), TimerInt1, NULL, &timer);
 #else																							
   Timer1.initialize(100000/(_MAX_CTR_CHANNELS)); // [us]   Kann aus irgend einem Grund nicht im Konstruktor aufgerufen werden. Dann stimmt Periode gar nicht ;-(
   Timer1.attachInterrupt(TimerInt1);             //        Darum ist es jetzt eine Normale Funktion und keine Klasse.
