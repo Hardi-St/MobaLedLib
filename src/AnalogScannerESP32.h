@@ -57,7 +57,7 @@ class AnalogScannerESP32 {
   static uint8_t requestedChannel[sizeof(pinAssignment)+1];
 	
 	// The list of pins to get the analog values for
-	static uint8_t requestedPin[sizeof(pinAssignment)];
+	static uint8_t requestedPin[sizeof(pinAssignment)+1];
 
 	// internal functions
 	

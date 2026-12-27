@@ -41,6 +41,8 @@
             - RandMux tested with MinTime=3 Min,  MaxTime=2 Min
  15.09.18:  - RF_STAY_ON added
  13.01.20:  - RF_NOT_SAME added
+ 27.12.26:  - Juergen: RF_NOT_SAME: endless loop fixed and the correct channel is checked (WebMLL issue 319).
+              The retry loop was removed, the active output is skipped when drawing.
 
 
  Anwendungen fuer die Zufallsfunktion:
@@ -171,10 +173,15 @@ void MobaLedLib_C::Set_Dest_RandMux(uint8_t Act, uint8_t Mode)
           if (Act > DstVarN - DstVar1) Act = 1;
           }
      else {
-          do {
-             Act = 1 + random8(DstVarN - DstVar1);
-             Dprintf("Set_Dest_RandMux %i (Already act %i)\n", Act, Inp_Is_On(Get_Input(Act))); // Debug
-             } while ((Mode & RF_NOT_SAME) && Inp_Is_On(Get_Input(Act))); // If RF_NOT_SAME is used the random selection is repeated if the input is already active  // 13.01.20:
+          uint8_t Cnt = DstVarN - DstVar1;                                                                     // 27.12.26: Juergen - selectable outputs 1..Cnt (DstVar1 is used if the input is disabled)
+          uint8_t Old = 0;                                                                                     // 27.12.26: Active output which must not be selected again, 0 = none
+          if ((Mode & RF_NOT_SAME) && Cnt > 1)                                                                 // 27.12.26:
+             {                                                                                                 // 27.12.26:
+             for (uint8_t i = 1; i <= Cnt; i++)                                                                // 27.12.26:
+                 if (Inp_Is_On(Get_Input(DstVar1 + i))) { Old = i; break; }                                    // 27.12.26:
+             }                                                                                                 // 27.12.26:
+          Act = 1 + random8(Old ? Cnt - 1 : Cnt);                                                              // 27.12.26: One output less to choose from if one has to be skipped
+          if (Old && Act >= Old) Act++;                                                                        // 27.12.26: Skip the active output, no retry loop needed
           }
      }
 

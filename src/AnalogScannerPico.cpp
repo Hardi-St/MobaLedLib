@@ -56,7 +56,9 @@ AnalogScannerPico::AnalogScannerPico() {
 		intValues[i] = 0;
     pCallback[i] = NULL;
   }
-  requestedPin[0] = 0xff;
+  // All entries are end markers. At most sizeof(pinAssignment) pins are stored, so the last entry
+  // stays 0xff and the timer can't run past the list while setScanPins() is writing it.
+  for (uint8_t n = 0; n < sizeof(requestedPin); n++) requestedPin[n] = 0xff;
   pTimer = NULL;
 	
 }
@@ -65,16 +67,17 @@ AnalogScannerPico::AnalogScannerPico() {
 void AnalogScannerPico::setScanPins(uint8_t count, const int pin[]) {
   uint8_t pins = sizeof(pinAssignment);
 	if (count<pins) pins=count;
-	uint8_t i=0;
-  for (; i < pins; ++i) 
+	// only valid pins are stored, so the list has no gaps
+	uint8_t used = 0;
+  for (uint8_t n = 0; n < pins; ++n)
 	{
-    if (getPinIndex(pin[i])>=0)
+    if (getPinIndex(pin[n])>=0)
     {
-		  requestedPin[i] = pin[i];
+		  requestedPin[used++] = pin[n];
     }
   }
-	requestedPin[i] = 0xff;
-  if (i>0)
+	requestedPin[used] = 0xff;
+  if (used>0)
   {
     if (pTimer==NULL)
     {
@@ -82,9 +85,10 @@ void AnalogScannerPico::setScanPins(uint8_t count, const int pin[]) {
       add_repeating_timer_us(1000000/(ADC_SAMPLES_COUNT*ADC_CALLBACKS_PER_SEC), AnalogScannerPico::timer_callback, NULL, pTimer);
     }
   }
-  else
+  else if (pTimer!=NULL)
   {
     cancel_repeating_timer(pTimer);
+    delete pTimer;
     pTimer = NULL;
   }
 }
@@ -115,6 +119,7 @@ bool AnalogScannerPico::timer_callback(struct repeating_timer *t)
     i++;
 		pPin++;
 	}
+	uint8_t count = i;	// number of scanned pins, i is counted down below
  
 	// when to expected sample count is reached
   if (++sampleCount == ADC_SAMPLES_COUNT) 
@@ -129,10 +134,14 @@ bool AnalogScannerPico::timer_callback(struct repeating_timer *t)
 		}
 		sampleCount = 0;
 		
-    if (pCallback[i]!= NULL)
-    {
-        pCallback[i](i, requestedPin[i], values[i]);
-    }
+		// call the callback of every scanned pin, not only the one at index 0
+		for (uint8_t n = 0; n < count; n++)
+		{
+			if (pCallback[n]!= NULL)
+			{
+				pCallback[n](n, requestedPin[n], values[n]);
+			}
+		}
 	}
   return true;
 }
@@ -162,7 +171,7 @@ int AnalogScannerPico::getScanPinIndex(int pin) {
 // function is called by the main loop as soon
 // as a new analog value is available.
 void AnalogScannerPico::setCallback(int pin, void (*p)(int index, int pin, int value)) {
-	uint8_t index = getScanPinIndex(pin);
+	int8_t index = getScanPinIndex(pin);
 	if (index>=0) pCallback[index] = p;
 	//Serial.printf("Callback for %d set to %d\n", pin);
 }

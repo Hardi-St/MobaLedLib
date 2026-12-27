@@ -382,6 +382,7 @@
  29.09.21:  - Jürgen add new feature to enable processing of extra commands outside the core library
  13.10.21:  - Hardi added new Sound_New_... functions for new and old MP3-TF-16P Sound modules (use 4.7uF instead of 22uF and 2 new 2 KHz WS2811)
  22.05.23:  - Hardi: Changed behavior of the CopyLED function. Now the LEDs are only set to 0 once when the input is turned off.
+ 26.12.26:  - Jürgen: ESP32 and Pico: random number generator is initialized with the hardware random number of the chip (WebMLL issue 336)
 
  RAM Bedarf (NUM_LEDS 32 = 96):             http://jheyman.github.io/blog/pages/ArduinoTipsAndTricks/#figuring-out-where-memory-went
  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -552,6 +553,13 @@ Arduino Pro Mini:
 */
 
 #include "MobaLedLib.h"
+#if defined(ESP32)                                                                                            // 26.12.26: Juergen - esp_random()
+  #if __has_include(<esp_random.h>)                                                                           // 26.12.26:
+    #include <esp_random.h>                                                                                   // 26.12.26:
+  #else                                                                                                       // 26.12.26: Juergen - older ESP32 cores
+    #include <esp_system.h>                                                                                   // 26.12.26:
+  #endif                                                                                                      // 26.12.26:
+#endif                                                                                                        // 26.12.26:
 
 // Some variables are only used if some #defines are activated. But it's not necessary to disable
 // them by a #ifdef statement because the compiler optimizes the generated code in a way that
@@ -716,10 +724,16 @@ MobaLedLib_C::MobaLedLib_C(
 
   Set_Input(SI_1, 1);            // Special input which is always 1                                           // 20.05.20:  New Location
 
-  // Initialize the random numbers with the "uninitialized RAM"
+  // Initialize the random numbers with the "uninitialized RAM" (AVR) or the hardware random number (ESP32, Pico)
 #ifdef RAMEND                                                                                                 // 17.10.20: Juergen - not all platforms provide a static RAMEND define
   srandom(random_seed);
   random16_set_seed(random());
+#elif defined(ESP32)                                                                                          // 26.12.26: Juergen - FastLED starts always with 1337
+  random16_set_seed((uint16_t)esp_random());                                                                  // 26.12.26:
+#elif defined(ARDUINO_RASPBERRY_PI_PICO)                                                                      // 26.12.26: Juergen - PicoFastLED uses random()
+  uint32_t Seed = rp2040.hwrand32();                                                                          // 26.12.26:
+  randomSeed(Seed ? Seed : 1);                                                                                // 26.12.26: Juergen - random(max), random(min, max). randomSeed() ignores 0
+  srandom(Seed);                                                                                              // 26.12.26: Juergen - random() without limits
 #endif
   
 #ifndef _NEW_INITIALIZE  

@@ -273,10 +273,10 @@ void loop(){
   LED_Heartbeat.Update(); // Update the heartbeat LED. This must be called periodically in the loop() function.
 
   // Debug
-  static uint32_t Next_LDR_Update = 1000;
-  if (millis() > Next_LDR_Update)
+  static uint32_t Last_LDR_Update = 0;                                                                         // 27.12.26:
+  if (millis() - Last_LDR_Update >= 1000)                                                                      // 27.12.26:
      {
-     Next_LDR_Update = millis() + 1000;
+     Last_LDR_Update = millis();                                                                               // 27.12.26:
      char ds = '-';
      switch (DayState)
        {

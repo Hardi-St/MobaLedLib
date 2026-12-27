@@ -575,7 +575,7 @@ void loop(void)
      }
 
   #ifdef ATTINY_FEEDBACK                                                                                      // 16.04.19:
-    if (DebugHardwareAvailable && (millis() > (softserialtime + toSoftSerial)) && !softSerialAktiv)           // 07.01.20:  Added: DebugHardwareAvailable
+    if (DebugHardwareAvailable && (millis() - softserialtime > toSoftSerial) && !softSerialAktiv)              // 27.12.26:  // 07.01.20:  Added: DebugHardwareAvailable
        {
        softSerial.begin(SOFTSERIAL_BAUD);
        softSerial.flush();

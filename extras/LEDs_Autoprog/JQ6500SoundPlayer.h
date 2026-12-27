@@ -119,7 +119,7 @@ class JQ6500SoundPlayer : public SoundPlayer
     Serial.println();
 #endif    
     serialLine->write(&(JQ6500SoundPlayer::buffer[0]),JQ6500SoundPlayer::buffer[1]+2);
-    waitUntil = millis()+DELAY_AFTER_JQ6500_PACKET;
+    setWait(DELAY_AFTER_JQ6500_PACKET);                                                                        // 27.12.26:
   }
 };
 

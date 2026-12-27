@@ -237,11 +237,11 @@ void loop(){
 
 
   // Calculate the model time
-  static uint32_t Next_Time_Update = TIME_UPDATE_PERIOD;
+  static uint32_t Last_Time_Update = 0;                                                                        // 27.12.26:
   static uint8_t hour = 12, min = 0;
-  if (millis() > Next_Time_Update)
+  if (millis() - Last_Time_Update >= (uint32_t)TIME_UPDATE_PERIOD)                                             // 27.12.26:
      {
-     Next_Time_Update += TIME_UPDATE_PERIOD;
+     Last_Time_Update += (uint32_t)TIME_UPDATE_PERIOD;                                                         // 27.12.26:
      min++;
      if (min >= 60)
         {
@@ -254,10 +254,10 @@ void loop(){
 
 
   // Debug
-  static uint32_t Next_Update = 1000;
-  if (millis() > Next_Update)
+  static uint32_t Last_Update = 0;                                                                             // 27.12.26:
+  if (millis() - Last_Update >= 1000)                                                                          // 27.12.26:
      {
-     Next_Update = millis() + 1000;
+     Last_Update = millis();                                                                                   // 27.12.26:
      char Buf[30];
      sprintf(Buf, "%02i:%02i TimeI:%3i  Darkness:%3i", hour, min, TimeI, Darkness);
      Serial.println(Buf);

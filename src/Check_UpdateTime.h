@@ -39,15 +39,15 @@ void Check_UpdateTime()
 //---------------------
 {
   static unsigned   Upd_Cnt = 0;
-  static uint32_t   Next_Upd_Check = 5000;
+  static uint32_t   Last_Upd_Check = 0;                                                                        // 27.12.26:
     Upd_Cnt++;
-    if (millis() >= Next_Upd_Check)
+    if (millis() - Last_Upd_Check >= 5000)                                                                     // 27.12.26:
        {
        Serial.print(F("Upd Time "));
        Serial.print(5000/Upd_Cnt);
        Serial.println(F(" ms"));
        Upd_Cnt = 0;
-       Next_Upd_Check = millis() + 5000;
+       Last_Upd_Check = millis();                                                                              // 27.12.26:
        }
 }
 

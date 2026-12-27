@@ -143,7 +143,7 @@ LED_Heartbeat_C LED_HeartBeat(HEARTBEAT_PIN); // Initialize the heartbeat LED wh
 
 volatile MaerklinMotorola mm(MM2_SIGNAL_PIN);
 char lastCommand[20];
-int lastCommandExpiry;
+uint32_t lastCommandTime;   // vorher int: am Nano nur 16 Bit                                                  // 27.12.26:
 
 #define QUEUESIZE  128                    // Must be a "binary" number 32,64,128, ...
 volatile char     SendBuffer[QUEUESIZE];
@@ -151,7 +151,8 @@ volatile char    *rp = SendBuffer;        // Queue Read Pointer
 volatile char    *wp = SendBuffer;        // Queue Write Pointer
 volatile char    *EndSendBuffer   = SendBuffer+sizeof(SendBuffer);
 uint8_t           Error           = 0;
-uint32_t          NextStatusFlash = 0;
+uint32_t          StatusFlashStart = 0;                                                                        // 27.12.26:
+uint16_t          StatusFlashWait  = 0;                                                                        // 27.12.26:
 
 //                                       States On    Off   On  Off  On   Off
 uint16_t RS232_Flash_Table[]         = { 2,     1500, 1500                     };
@@ -281,12 +282,12 @@ void Process_Status_and_Error_LED()                                             
 {
   static uint16_t *Flash_Table_p     = RS232_Flash_Table;
   static uint16_t *Old_Flash_Table_p = RS232_Flash_Table;
-  static uint32_t NextCheck = 0;
+  static uint32_t LastCheck = 0;                                                                               // 27.12.26:
 
   uint32_t t = millis();
-  if (t >= NextCheck) // Check the Status and the error every 100 ms
+  if (t - LastCheck >= 100)                                                                                    // 27.12.26:  // Check the Status and the error every 100 ms
      {
-     NextCheck = t + 100;
+     LastCheck = t;                                                                                            // 27.12.26:
      if (Error) // Fast flash frequency if an buffer overflow was detected
           {
           if (Error > 1)
@@ -301,15 +302,16 @@ void Process_Status_and_Error_LED()                                             
      if (Old_Flash_Table_p != Flash_Table_p) // If the state has changed show it immediately
         {
         Old_Flash_Table_p = Flash_Table_p;
-        NextStatusFlash = 0;
+        StatusFlashWait = 0;                                                                                   // 27.12.26:
         FlashState = 1;
         }
      LED_Arduino_signal_detected = 0;
      }
-  if (t >= NextStatusFlash) // Flash the status LED
+  if (t - StatusFlashStart >= StatusFlashWait)                                                                 // 27.12.26:  // Flash the status LED
      {
      if (FlashState > Flash_Table_p[0]) FlashState = 1;
-     NextStatusFlash = t + Flash_Table_p[FlashState];
+     StatusFlashStart = t;                                                                                     // 27.12.26:
+     StatusFlashWait  = Flash_Table_p[FlashState];                                                             // 27.12.26:
      digitalWrite(STATUSLED_PIN, STATUSLED_MOD (FlashState%2));
      FlashState++;
      }
@@ -350,10 +352,10 @@ void loop() {
          * the time defined by MM2_COMMAND_DEBOUNCE
          */
         if (cmd[0] != 0) {
-            if (lastCommandExpiry < millis() || memcmp(cmd, lastCommand, 12) != 0) {
+            if (millis() - lastCommandTime > MM2_COMMAND_DEBOUNCE || memcmp(cmd, lastCommand, 12) != 0) {      // 27.12.26:
                 AddToSendBuffer(cmd);
                 strcpy(lastCommand,cmd);
-                lastCommandExpiry = millis() + MM2_COMMAND_DEBOUNCE;
+                lastCommandTime = millis();                                                                    // 27.12.26:
             }
         }
 
@@ -364,7 +366,7 @@ void loop() {
     Process_Status_and_Error_LED();
 
     // Disable the serial port if it's not used for a while
-    if (DisableSerial != SERIAL_DISABLED && millis() > DisableSerial) {
+    if (DisableSerial != SERIAL_DISABLED && (int32_t)(millis() - DisableSerial) > 0) {                         // 27.12.26:
         digitalWrite(BUF_GATE_PIN, 1);
         Serial.end();
         DisableSerial = SERIAL_DISABLED;

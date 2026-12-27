@@ -201,7 +201,7 @@ class MP3TF16PSoundPlayer : public SoundPlayer
     Serial.println();
 #endif    
     serialLine->write(&(MP3TF16PSoundPlayer::buffer[0]),sendLen);
-    waitUntil = millis()+DELAY_AFTER_MP3TF16P_PACKET;
+    setWait(DELAY_AFTER_MP3TF16P_PACKET);                                                                      // 27.12.26:
     return; 
   }
   

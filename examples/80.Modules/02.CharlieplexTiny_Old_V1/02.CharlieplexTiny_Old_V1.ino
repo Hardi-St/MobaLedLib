@@ -693,10 +693,10 @@ uint8_t Calc_Analog_Group()
   uint16_t AIn = 1023 - analogRead(A2);
   uint8_t AnaGroup = Calc_Analog_GotoNr(AIn);
 
-  static uint32_t NextPrint = 0;               // Debug
-  if (millis() > NextPrint)
+  static uint32_t LastPrint = 0;                                                                               // 27.12.26:  // Debug
+  if (millis() - LastPrint >= 1000)                                                                            // 27.12.26:
      {
-     NextPrint = millis() + 1000;
+     LastPrint = millis();                                                                                     // 27.12.26:
      Dprintf("Analog=%i %i\n", AIn, AnaGroup);
      }
 
@@ -740,13 +740,15 @@ void loop(void)
              Set_LED(i, leds[i/3][i%3]/(256/BRIGHT_LEVELS));
          }
     else { // Configuration Error => Fast flash
-         static uint32_t Next_Flash = 0;
-         if (millis() > Next_Flash)
+         static uint32_t Last_Flash = 0;                                                                       // 27.12.26:
+         static uint16_t Flash_Wait = 0;                                                                       // 27.12.26:
+         if (millis() - Last_Flash >= Flash_Wait)                                                              // 27.12.26:
             {
-            uint8_t Val = Get_LED(0) ? 0 : MAX_BRIGHT;
+            uint8_t Val = Get_LED(0) ? 0 : MAX_BRIGHT;                                                         // 27.12.26:
+            Last_Flash += Flash_Wait;                                                                          // 27.12.26:
             if ((Config_Load_Error == CFG_LOAD_ERR_INITMACRO) && Val > 0) // Error in Proc_CPX_InitMacros()
-                 Next_Flash += 50;                                        // => Short time on
-            else Next_Flash += 500;
+                 Flash_Wait = 50;                                                                              // 27.12.26:  // => Short time on
+            else Flash_Wait = 500;                                                                             // 27.12.26:
             for (uint8_t i = 0; i < LAST_LED; i++)
                 Set_LED(i, Val);
             }
@@ -754,8 +756,8 @@ void loop(void)
 
   #else // Debug output
 
-    static uint32_t NextPrint = 0;
-    if (millis() > NextPrint)
+    static uint32_t LastPrint = 0;                                                                             // 27.12.26:
+    if (millis() - LastPrint >= 1000)                                                                          // 27.12.26:
        {
        Serial.print(pwm01);        Serial.print(" ");  // Raw PWM
        Serial.print(FilteredPwm);  Serial.print(" ");  // Filtered PWM
@@ -763,7 +765,7 @@ void loop(void)
      //Serial.print(Group);        Serial.print(" ");  // Group
      //Serial.print(" 0 1000 ");                       // For constant scale in the serial plotter
        Serial.println("");                             // New line
-       NextPrint = millis() + 1000;
+       LastPrint = millis();                                                                                   // 27.12.26:
        }
     for (uint8_t i = 0; i <= 10; i++) // Show the Group with the LEDs
         {

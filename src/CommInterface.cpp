@@ -38,7 +38,8 @@ Revision History :
 #include "CommInterface.h"
 
 static uint8_t       Error               = 0;             
-static unsigned long NextStatusFlash     = 0;
+static uint32_t      StatusFlashStart = 0;                                                                     // 27.12.26:
+static uint16_t      StatusFlashWait  = 0;                                                                     // 27.12.26:
 static unsigned long LastSignalTime      = 0;
 static unsigned long SignalLossTimeout   = 1000;
 static bool          PluggedIn           = true;
@@ -92,12 +93,12 @@ void CommInterface::processErrorLed()
   
   static uint16_t *Flash_Table_p     = OK_Flash_Table;
   static uint16_t *Old_Flash_Table_p = OK_Flash_Table;
-  static unsigned long NextCheck = 0;
+  static uint32_t LastCheck = 0;                                                                               // 27.12.26:
 
-  auto t = millis();
-  if (t >= NextCheck) // Check the Status and the error every 100 ms
+  uint32_t t = millis();                                                                                       // 27.12.26:
+  if (t - LastCheck >= 100)                                                                                    // 27.12.26:  // Check the Status and the error every 100 ms
   {
-    NextCheck = t + 100;
+    LastCheck = t;                                                                                             // 27.12.26:
     if ((millis()-LastSignalTime) > SignalLossTimeout)
     {
       LastSignalTime = 0;
@@ -128,14 +129,15 @@ void CommInterface::processErrorLed()
     if (Old_Flash_Table_p != Flash_Table_p) // If the state has changed show it immediately
     {
       Old_Flash_Table_p = Flash_Table_p;
-      NextStatusFlash = 0;
+      StatusFlashWait = 0;                                                                                     // 27.12.26:
       FlashState = 1;
     }
   }
-  if (t >= NextStatusFlash) // Flash the status LED
+  if (t - StatusFlashStart >= StatusFlashWait)                                                                 // 27.12.26:  // Flash the status LED
   {
     if (FlashState > Flash_Table_p[0]) FlashState = 1;
-    NextStatusFlash = t + Flash_Table_p[FlashState];
+    StatusFlashStart = t;                                                                                      // 27.12.26:
+    StatusFlashWait  = Flash_Table_p[FlashState];                                                              // 27.12.26:
     digitalWrite(StatusLedPin, FlashState%2);
     FlashState++;
   }

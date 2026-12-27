@@ -86,8 +86,10 @@ typedef struct
 
 typedef struct
     {
-    uint32_t Next_t;
-    uint32_t Timeout;
+    uint32_t Last_t;                                                                                           // 27.12.26:
+    uint16_t Wait_t;                                                                                           // 27.12.26:
+    uint32_t Start_t;      // Beginn des Wackelns                                                              // 27.12.26:
+    uint8_t  Active;       // 1 = Start_t ist gesetzt                                                          // 27.12.26:
     uint8_t  State;
     } Wigg_T;
 
@@ -140,22 +142,23 @@ void Wiggle_Servo(Wigg_T *Wig)
 //----------------------------
 {
   uint32_t t = millis();
-  if (t >= Wig->Next_t)
+  if (t - Wig->Last_t >= Wig->Wait_t)                                                                          // 27.12.26:
      {
-     Wig->Next_t = t + WAIT_TIME_CMD;
+     Wig->Last_t = t;                                                                                          // 27.12.26:
+     Wig->Wait_t = WAIT_TIME_CMD;                                                                              // 27.12.26:
      switch (Wig->State++)
         {
         case 0: memset(leds, 0, sizeof(leds));                                             break; // clear all RGB LEDs
         case 1: leds[Ch.LEDNr].r = PWM_SEL_LED0 + Ch.ChNr * (PWM_SEL_LED1 - PWM_SEL_LED0); break; // Select the servo
-        case 2: if (t < Wig->Timeout) leds[Ch.LEDNr].r = PWM_WIGG_MIN; // move to the min wiggle position
+        case 2: if (Wig->Active && t - Wig->Start_t < 30000) leds[Ch.LEDNr].r = PWM_WIGG_MIN;                  // 27.12.26:  // move to the min wiggle position
                 digitalWrite(LED_LEFT_PIN , 1);
                 digitalWrite(LED_RIGHT_PIN, 0);
-                Wig->Next_t = t + WIGG_TIME;
+                Wig->Wait_t = WIGG_TIME;                                                                       // 27.12.26:
                 break;
-        case 3: if (t < Wig->Timeout) leds[Ch.LEDNr].r = PWM_WIGG_MAX; // move to the max wiggle position
+        case 3: if (Wig->Active && t - Wig->Start_t < 30000) leds[Ch.LEDNr].r = PWM_WIGG_MAX;                  // 27.12.26:  // move to the max wiggle position
                 digitalWrite(LED_LEFT_PIN , 0);
                 digitalWrite(LED_RIGHT_PIN, 1);
-                Wig->Next_t = t + WIGG_TIME;
+                Wig->Wait_t = WIGG_TIME;                                                                       // 27.12.26:
                 Wig->State = 2;
                 break;
         }
@@ -198,9 +201,10 @@ const uint8_t Button_LED_Pin[3] = { LED_LEFT_PIN, LED_MID_PIN, LED_RIGHT_PIN };
 void Upd_PostTest_LEDs()
 //----------------------
 {
-  static uint32_t NextT = 0;
+  static uint32_t LastT = 0;                                                                                   // 27.12.26:
+  static uint16_t WaitT = 0;                                                                                   // 27.12.26:
   static uint8_t LED_t  = 0;
-  if (millis() >= NextT)
+  if (millis() - LastT >= WaitT)                                                                               // 27.12.26:
      {
      int8_t Check;
      switch (LED_t)
@@ -213,8 +217,8 @@ void Upd_PostTest_LEDs()
      for (uint8_t i = 0; i < 3; i++)
          if (LED_t == 0 || ServoPositions[i] == Check) digitalWrite(Button_LED_Pin[i], LED_t);
      if (Check)
-          NextT = millis() + 490;
-     else NextT = millis() + 10;
+          { LastT = millis(); WaitT = 490; }                                                                   // 27.12.26:
+     else { LastT = millis(); WaitT = 10; }                                                                    // 27.12.26:
      LED_t++;
      }
 }
@@ -461,7 +465,8 @@ void Select_Servo()
          PrintActServo = 0;
          printf("Adjust servo %i (LEDNr %-3i ChNr %i)\n", Ch.LEDNr*3 + Ch.ChNr, Ch.LEDNr, Ch.ChNr);
          Wig.State = 0;
-         Wig.Timeout = millis() + 30000;
+         Wig.Start_t = millis();                                                                               // 27.12.26:
+         Wig.Active  = 1;                                                                                      // 27.12.26:
          }
     Wiggle_Servo(&Wig);
     FastLED.show();         // Show the LEDs (send the leds[] array to the LED stripe)
@@ -508,7 +513,8 @@ void Adjust_MinMax_or_Speed(uint8_t Mode)
   delay(WAIT_TIME_CMD);
 
   uint8_t State = 0;
-  uint32_t t, Start_t = 0, Speed, Next_Flash = 0;
+  uint32_t t, Start_t = 0, Speed, Last_Flash = 0;                                                              // 27.12.26:
+  uint16_t Flash_Wait = 0;                                                                                     // 27.12.26:
   while (State < 2)
     {
     uint8_t key = Read_Pressed_Key();
@@ -543,13 +549,13 @@ void Adjust_MinMax_or_Speed(uint8_t Mode)
                      FastLED.show();
                      delay(WAIT_TIME_CMD);
                      }
-                Next_Flash = 0;
+                Flash_Wait = 0;                                                                                // 27.12.26:
                 break;
        default: leds[Ch.LEDNr].r = 100;
                 Start_t = 0;
        }
 
-    if (State < 2 && millis() > Next_Flash) // LED flash
+    if (State < 2 && millis() - Last_Flash >= Flash_Wait)                                                      // 27.12.26:  // LED flash
        {
        if (Mode == PWM_MIN_MAX)
             {
@@ -560,7 +566,8 @@ void Adjust_MinMax_or_Speed(uint8_t Mode)
               }
             }
        else digitalWrite(LED_MID_PIN, !digitalRead(LED_MID_PIN));
-       Next_Flash = millis() + 500;
+       Last_Flash = millis();                                                                                  // 27.12.26:
+       Flash_Wait = 500;                                                                                       // 27.12.26:
        }
 
     FastLED.show();

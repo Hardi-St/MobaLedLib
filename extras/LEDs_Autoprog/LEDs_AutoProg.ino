@@ -861,11 +861,38 @@ uint8_t Handle_Command(uint8_t Type, const uint8_t* arguments, bool process)
 #if defined(ENABLE_STORE_STATUS) && defined(_USE_STORE_STATUS)                                                     // 19.05.20: Juergen
 // if function returns TRUE the calling loop stops
 
+ #ifdef LONG_INP_ADDR                      // ESP32 und Pico                                                        // 27.12.26:
+   static bool mllRestoring = false;       // während RestoreStatus() wird nichts gespeichert                       // 27.12.26: Juergen - WebMLL issue 335
+                                                                                                                    // 27.12.26:
+   //-----------------------------------------------------------------------------------------------                // 27.12.26:
+   static uint8_t StoreBytes(uint8_t Options)        // Bytes im EEPROM für diese Zeile                            // 27.12.26:
+   //-----------------------------------------------------------------------------------------------                // 27.12.26:
+   {                                                                                                                // 27.12.26:
+     if (Options & (IS_COUNTER | IS_PULSE)) return 1;  // Zähler und Taster: ein Byte                               // 27.12.26:
+     uint8_t InCnt = Options & InCnt_MSK;                                                                           // 27.12.26:
+     return InCnt > 8 ? (InCnt + 7) / 8 : 1;           // Ein/Aus: ein Bit je Eingang                               // 27.12.26:
+   }                                                                                                                // 27.12.26:
+ #endif                                                                                                             // 27.12.26:
+
    //-----------------------------------------------------------------------------------------------
    void ForAllStoreValues(uint8_t ValueType, inch_t ValueId, uint8_t* Value, HandleValue_t handler)
    //-----------------------------------------------------------------------------------------------
    {
      uint16_t EEPromAddr = EEPROM_START;
+   #ifdef LONG_INP_ADDR                                                                                             // 27.12.26:
+     // Channel hat je nach Generator von LEDs_AutoProg.h 8 oder 16 Bit (uint8_t oder inch_t)                       // 27.12.26:
+     for (const uint8_t *p = (const uint8_t*)Store_Values, *e = p + sizeof(Store_Values); p < e; p += sizeof(Store_Channel_T))  // 27.12.26:
+         {                                                                                                          // 27.12.26:
+         // Byteweise lesen: ein 16 Bit Kanal liegt nicht immer auf einer geraden Adresse (Pico)                    // 27.12.26:
+         uint8_t Options = pgm_read_byte_near(p);                                                                   // 27.12.26:
+         inch_t  Channel = pgm_read_byte_near(p + 1);                                                               // 27.12.26:
+         if (sizeof(Store_Channel_T) > 2) Channel |= pgm_read_byte_near(p + 2) << 8;                                // 27.12.26:
+         uint8_t Bytes   = StoreBytes(Options);                                                                     // 27.12.26:
+         if (EEPromAddr + Bytes > EEPROM_SIZE) break;    // kein Platz mehr im EEPROM                               // 27.12.26:
+         if (handler(ValueType, ValueId, Value, EEPromAddr, Channel, Options)) break;                               // 27.12.26:
+         EEPromAddr += Bytes;                                                                                       // 27.12.26:
+         }                                                                                                          // 27.12.26:
+   #else                                                                                                            // 27.12.26:
      uint16_t tmp;
      for (const uint8_t *p = (const uint8_t*)Store_Values, *e = p + sizeof(Store_Values); p < e; )
          {
@@ -873,6 +900,7 @@ uint8_t Handle_Command(uint8_t Type, const uint8_t* arguments, bool process)
          if (handler(ValueType, ValueId, Value, EEPromAddr, tmp>>8, tmp)) break;
          EEPromAddr++;
          }
+   #endif                                                                                                           // 27.12.26:
    }
 
    //--------------------------------------------------------------------------------------------------------------------------------------
@@ -915,6 +943,21 @@ uint8_t Handle_Command(uint8_t Type, const uint8_t* arguments, bool process)
 
         if (IsToggle)
            {
+         #ifdef LONG_INP_ADDR                                                                                       // 27.12.26:
+           // Alle Bytes der Zeile: auch die noch nie geschriebenen werden gültig. StoreStatus() schreibt nur Änderungen.  // 27.12.26:
+           for (uint8_t first = 0; first < InCnt; first += 8)                                                       // 27.12.26:
+               {                                                                                                    // 27.12.26:
+               status = 0;                                                                                          // 27.12.26:
+               for (uint8_t cnt = InCnt - first < 8 ? InCnt - first : 8; cnt > 0;)                                  // 27.12.26:
+                   {                                                                                                // 27.12.26:
+                   cnt--;                                                                                           // 27.12.26:
+                   byte tmp = MobaLedLib.Get_Input(TargetValueId + first + cnt);                                    // 27.12.26:
+                   status = (status << 1) + ((tmp == INP_ON || tmp == INP_TURNED_ON) ? 1 : 0);                      // 27.12.26:
+                   }                                                                                                // 27.12.26:
+               StoreStatus(EEPromAddr + first / 8, status);  // Bit 0 ist der erste Eingang des Bytes               // 27.12.26:
+               }                                                                                                    // 27.12.26:
+           return true;                                                                                             // 27.12.26:
+         #else                                                                                                      // 27.12.26:
            for (uint8_t cnt = InCnt; cnt > 0;)
                {
                cnt--;
@@ -928,6 +971,7 @@ uint8_t Handle_Command(uint8_t Type, const uint8_t* arguments, bool process)
            #if defined(DEBUG_STORE_STATUS) && 0
                { char s[80]; sprintf(s, "New OnOff State for InCh %d@EEAdr %d=%d", TargetValueId, EEPromAddr, status); Serial.println(s); Serial.flush();} // Debug
            #endif
+         #endif                                                                                                     // 27.12.26:
            }
         else // pulse type
            {
@@ -948,6 +992,10 @@ uint8_t Handle_Command(uint8_t Type, const uint8_t* arguments, bool process)
    void On_Callback(uint8_t CallbackType, inch_t ValueId, uint8_t OldValue, uint8_t *NewValue)
    //------------------------------------------------------------------------------------------
    {
+   #ifdef LONG_INP_ADDR                                                                                             // 27.12.26:
+     // Sonst überschreibt das erste wiederhergestellte Byte einer Zeile die noch nicht gelesenen                   // 27.12.26:
+     if (mllRestoring && CallbackType == CT_CHANNEL_CHANGED) return;                                                // 27.12.26:
+   #endif                                                                                                           // 27.12.26:
      if (     (CallbackType == CT_CHANNEL_CHANGED && ((OldValue > 0) != (*NewValue > 0)))
            || (CallbackType == CT_COUNTER_CHANGED &&  (OldValue != *NewValue))
            ||  CallbackType == CT_COUNTER_INITIAL)
@@ -977,6 +1025,32 @@ uint8_t Handle_Command(uint8_t Type, const uint8_t* arguments, bool process)
      #endif
      if ((Options & IS_COUNTER) == IS_COUNTER) return false;
 
+   #ifdef LONG_INP_ADDR                                                                                             // 27.12.26:
+     uint8_t InCnt = Options & InCnt_MSK;                                                                           // 27.12.26:
+     if ((Options & IS_PULSE) != IS_PULSE)                                                                          // 27.12.26:
+        {                                                                                                           // 27.12.26:
+        for (uint8_t first = 0; first < InCnt; first += 8)                                                          // 27.12.26:
+            {                                                                                                       // 27.12.26:
+            uint8_t bits   = InCnt - first < 8 ? InCnt - first : 8;                                                 // 27.12.26:
+            uint8_t status = PERSISTENCE_READ(EEPromAddr + first / 8);                                              // 27.12.26:
+            if (status >> bits) continue;          // ungültig: Bits ohne Eingang sind gesetzt                      // 27.12.26:
+            for (uint8_t cnt = 0; cnt < bits; cnt++)                                                                // 27.12.26:
+                {                                                                                                   // 27.12.26:
+                Set_Input(TargetValueId + first + cnt, status & 0x01);                                              // 27.12.26:
+                status = status >> 1;                                                                               // 27.12.26:
+                }                                                                                                   // 27.12.26:
+            }                                                                                                       // 27.12.26:
+        }                                                                                                           // 27.12.26:
+     else {                                                                                                         // 27.12.26:
+          uint8_t status = PERSISTENCE_READ(EEPromAddr);   // Nummer des Tasters                                    // 27.12.26:
+          if (status < InCnt)                                                                                       // 27.12.26:
+             {                                                                                                      // 27.12.26:
+             Set_Input(TargetValueId + status, 1);                                                                  // 27.12.26:
+             Set_Input(TargetValueId + status, 0);   // Update() vor dem Loslassen, Eingang ist dann TURNED_ON      // 27.12.26:
+             }                                                                                                      // 27.12.26:
+          }                                                                                                         // 27.12.26:
+     return false;                                                                                                  // 27.12.26:
+   #else                                                                                                            // 27.12.26:
      uint8_t status = PERSISTENCE_READ(EEPromAddr);
      uint8_t InCnt = Options & InCnt_MSK;
      if (status > (1 << InCnt))
@@ -1002,6 +1076,7 @@ uint8_t Handle_Command(uint8_t Type, const uint8_t* arguments, bool process)
           Set_Input(TargetValueId + status, 0);   // Update() vor dem Loslassen, weil der Eingang sonst TURNED_ON ist
           }
      return false;
+   #endif                                                                                                           // 27.12.26:
    }
 
    //-----------------------------------------------------------------------------------------------
@@ -1011,7 +1086,13 @@ uint8_t Handle_Command(uint8_t Type, const uint8_t* arguments, bool process)
      #if defined(DEBUG_STORE_STATUS) && 1
        Serial.println("Restore last state begin"); // Debug
      #endif
+   #ifdef LONG_INP_ADDR                                                                                             // 27.12.26:
+     mllRestoring = true;                                                                                           // 27.12.26:
+   #endif                                                                                                           // 27.12.26:
      ForAllStoreValues(0, 0, 0, Handle_Restore_Status);
+   #ifdef LONG_INP_ADDR                                                                                             // 27.12.26:
+     mllRestoring = false;                                                                                          // 27.12.26:
+   #endif                                                                                                           // 27.12.26:
      #if defined(DEBUG_STORE_STATUS) && 1
        Serial.println("Restore last state done"); // Debug
      #endif
@@ -1884,10 +1965,10 @@ void setup(){
   //---------------------------
   {
     // Debug print the LDR values
-    static uint32_t Next_LDR_Update = 1000;
-    if (millis() > Next_LDR_Update)
+    static uint32_t Last_LDR_Update = 0;                                                                       // 27.12.26:
+    if (millis() - Last_LDR_Update >= 1000)                                                                    // 27.12.26:
        {
-       Next_LDR_Update = millis() + 1000;
+       Last_LDR_Update = millis();                                                                             // 27.12.26:
        char ds = '-';
        switch (DayState)
          {
@@ -2153,10 +2234,11 @@ void Set_Mainboard_LEDs()
          }
     #endif
 
-    static uint32_t Next_Time_Update = DayAndNightTimer_Period;
-    if (millis() > Next_Time_Update)
+    static uint32_t Last_Time_Update = 0;                                                                      // 27.12.26:
+    const  uint32_t Period = (uint32_t)DayAndNightTimer_Period;   // ganze ms, float wird am Nano ungenau      // 27.12.26:
+    if (millis() - Last_Time_Update >= Period)   // Differenz: gilt auch über den Überlauf                     // 27.12.26:
        {
-       Next_Time_Update += DayAndNightTimer_Period;
+       Last_Time_Update += Period;                                                                             // 27.12.26:
        if (DayState == SunSet)
             {
             if (Darkness < 255)

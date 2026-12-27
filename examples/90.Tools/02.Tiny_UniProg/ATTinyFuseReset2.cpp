@@ -265,14 +265,14 @@ void HV_Reset(uint8_t Quiet)
   delayMicroseconds(20);
   onOff = 1;                       // 12v On
 
-  uint32_t TimeOut = millis() + 900;
-  while (pwrOn == 0 && millis() < TimeOut)
+  uint32_t Start = millis();                                                                                   // 27.12.26:
+  while (pwrOn == 0 && millis() - Start < 900)                                                                 // 27.12.26:
     Upd_LED_Heartbeat(); // Wait until the 12V reached or timeout
 
   if (!Quiet)
      {
      Serial.print(F("Reset Voltage: ")); Print_12V_Value(analogRead(PIN_HV_AD_12V), 0);
-     if (millis() >= TimeOut)
+     if (millis() - Start >= 900)                                                                              // 27.12.26:
         Serial.println(F("Timeout generating reset voltage!\n"
                          "Hope that the actual voltage works also."));
      }
@@ -457,11 +457,11 @@ byte shiftOut(byte val1, byte val2)
 //---------------------------------
 {
   int inBits = 0;
-  uint32_t Timeout = millis() + 300;
+  uint32_t Start = millis();                                                                                   // 27.12.26:
   if (shiftOut_Timeout) return 0;
-  while (!digitalRead(PIN_HV_SDO) && millis() < Timeout)
+  while (!digitalRead(PIN_HV_SDO) && millis() - Start < 300)                                                   // 27.12.26:
     ; //Wait until SDO goes high
-  if (millis()>=Timeout)
+  if (millis() - Start >= 300)                                                                                 // 27.12.26:
      {
      printf("Timeout in shiftOut\n");
      shiftOut_Timeout = 1;

@@ -388,6 +388,19 @@ void MobaLedLib_C::Proc_AnalogPattern(uint8_t TimeCnt, bool AnalogMode)         
        //DPrintf("Get_Input(%d) = %d, offset %d SI_1=%d max=%d\n", InCh, Inp, P_PATERN_INCH, SI_1, _MAX_INP_CHANNEL);
        if (ModeAFlag & PF_INVERT_INP) Inp = Invert_Inp(Inp); // Invert the input.
        }
+  #ifdef USE_XFADE // Special fade mode which starts fading from the actual value instead of the last value in the configuration. Used for configirations where different lines control one LED
+    union { Par_t p; uint32_t u32; }; // unnamed union                                                        // 11.10.18:  Moved up
+    u32  = pgm_read_dword_near(cp+P_PATERN_LEDS); // Read LEDs, Val0, Val1, Off at once. Attention: Don't change the sequence of the parameters
+    uint8_t XFade = false;
+  
+    #pragma GCC diagnostic push                                                           // 19.12.21:  Disable warning "LEDRamP uninitialized..." with ESP32 build
+    #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+    uint8_t *LEDRamStart, *LEDRamP;
+    #pragma GCC diagnostic pop
+    
+    if (ModeAFlag & _PF_XFADE) { XFade = true; LEDRamStart = rp; rp += p.LEDs; } // 26.12.26:  Moved before the enable check. rp must be moved before every return, otherwise all following functions use the wrong RAM (WebMLL issue 320)
+  #endif
+
   uint8_t Enable = Get_Input(pgm_read_inch(cp+P_PATERN_ENABLE));                                         // 05.11.18:
   switch (Enable)
     {
@@ -402,19 +415,6 @@ void MobaLedLib_C::Proc_AnalogPattern(uint8_t TimeCnt, bool AnalogMode)         
                             }
                          break;
     }
-
-  #ifdef USE_XFADE // Special fade mode which starts fading from the actual value instead of the last value in the configuration. Used for configirations where different lines control one LED
-    union { Par_t p; uint32_t u32; }; // unnamed union                                                        // 11.10.18:  Moved up
-    u32  = pgm_read_dword_near(cp+P_PATERN_LEDS); // Read LEDs, Val0, Val1, Off at once. Attention: Don't change the sequence of the parameters
-    uint8_t XFade = false;
-  
-    #pragma GCC diagnostic push                                                           // 19.12.21:  Disable warning "LEDRamP uninitialized..." with ESP32 build
-    #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
-    uint8_t *LEDRamStart, *LEDRamP;
-    #pragma GCC diagnostic pop
-    
-    if (ModeAFlag & _PF_XFADE) { XFade = true; LEDRamStart = rp; rp += p.LEDs; }
-  #endif
 
   if (Initialize)
      {
