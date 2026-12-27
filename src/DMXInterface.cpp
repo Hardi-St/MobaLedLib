@@ -35,6 +35,7 @@ Revision History :
 ~~~~~~~~~~~~~~~~~
 12.12.20:  Versions 1.0 (Jürgen)
 29.12.25:  fix warning issue (Juergen)
+27.12.26:  ESP32: UART initialized completely, TX queue also with core 2.x, next frame waits for the previous one (Juergen, Issue 326)
 
 */
 
@@ -60,17 +61,26 @@ void DMXInterface::setup(uint8_t DMXSignalPin, uint8_t* buffer, uint16_t numberO
   pinMode(dmxPin,OUTPUT);
 #endif
 #ifdef ESP32
-  uart_config_t uart_config;
-  uart_config.baud_rate = 250000;
-  uart_config.data_bits = UART_DATA_8_BITS,
-  uart_config.stop_bits = UART_STOP_BITS_2,
-  uart_config.flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
-  uart_config.rx_flow_ctrl_thresh = 122,
-  uart_param_config(UART_USED, &uart_config);
+  // The TX queue size must be UART_FIFO_LEN + expected data to send, so that sending does not block
+  #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 2   // 27.12.26: Juergen Issue 326
+    // Serial1.begin() installs the UART driver itself. A driver installed before is replaced by one without TX queue
+    Serial1.setTxBufferSize(UART_FIFO_LEN+this->numberOfChannels);           // 27.12.26: must be called before begin()
+  #else
+    // The old core 1.0.4 doesn't install the IDF driver and has no setTxBufferSize()
+    uart_config_t uart_config = {};                                          // 27.12.26: initialize all fields
+    uart_config.baud_rate = 250000;
+    uart_config.data_bits = UART_DATA_8_BITS;
+    uart_config.parity    = UART_PARITY_DISABLE;                             // 27.12.26:
+    uart_config.stop_bits = UART_STOP_BITS_2;
+    uart_config.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
+    uart_config.rx_flow_ctrl_thresh = 122;
+    if (uart_param_config(UART_USED, &uart_config) != ESP_OK)                // 27.12.26: check the return values
+       log_e("DMX: uart_param_config failed");
 
-  // The RX queue size must be greater than UART_FIFO_LEN
-  // The TX queue size must be UART_FIFO_LEN + expected data to send
-  uart_driver_install(UART_USED, UART_FIFO_LEN+1, UART_FIFO_LEN+numberOfChannels, 0, NULL, 0);
+    // The RX queue size must be greater than UART_FIFO_LEN
+    if (uart_driver_install(UART_USED, UART_FIFO_LEN+1, UART_FIFO_LEN+this->numberOfChannels, 0, NULL, 0) != ESP_OK)
+       log_e("DMX: uart_driver_install failed");
+  #endif
 
   Serial1.begin(250000, SERIAL_8N2,-1,DMXSignalPin);
 #endif
@@ -81,10 +91,13 @@ void DMXInterface::loop()
 	// send out channels only every 20ms -> gives a maximum frame rate of 50, thats pretty good
 	// and only dogs can see faster framerates - or were it cats? Or camelions?
 	//
-	//Sending more than ~400 channels will take longer than 20ms !!!
+	//Sending more than ~450 channels will take longer than 20ms !!!   => The next frame waits for the previous one
 
 	if (millis()-lastSend>=20)
        {
+       #ifdef ESP32
+         if (uart_wait_tx_done(UART_USED, 0) != ESP_OK) return;              // 27.12.26: Issue 326: previous frame is still sent, check again in the next call (not blocking)
+       #endif
        lastSend = millis();
 
        #define DEBUG_DMX_TIMING 0

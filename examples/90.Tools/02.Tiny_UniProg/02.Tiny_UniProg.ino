@@ -424,7 +424,7 @@ void Power_On_Func()
 // But it's not called if serial characters are received in the first second
 {
   Serial.println(F("ArduinoISP Tiny_UniProg by Hardi   V.1.3\t" __DATE__ " " __TIME__));
-  Serial.println(F("!!! Reduced SPI Clock !!!\n");                                                            // 20.01.26:
+  Serial.println(F("!!! Reduced SPI Clock !!!\n"));                                                            // 20.01.26:
 
   #ifdef ATTINY_FEEDBACK
     if (DebugHardwareAvailable)                                                                               // 07.01.20:
