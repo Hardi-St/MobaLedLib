@@ -167,9 +167,11 @@ Revision History :
   - add cable plug detection
 18.05.23:  Versions 1.2 (Juergen)
   - improve code, add define for transmit pin
+26.12.26:  Versions 1.30 (Juergen)
+  - send the version to the LED Arduino ("!LN  1.30") at startup and if a break is received from the PC
 */
 
-#define SKETCH_VERSION "1.2"
+#define SKETCH_VERSION "1.30"
 
 #include "23_A.LNet_Interface.h" // Is written by the Excel Tool Program_Generator to set compiler switches
 
@@ -334,6 +336,10 @@ void printf_proc(const __FlashStringHelper* format, ...)
   }
 }
 
+#define RA_TAG   "LN "
+#define RA_TYPE  "LNET_INTERFACE"
+#include "Right_Arduino_Serial.h"   // Check_Break(), Serial_Listen(), Poll_Identity()
+
 //---------------------------------
 void Transmit_Sendchar_if_waiting()
 //---------------------------------
@@ -359,6 +365,11 @@ void Transmit_Sendchar_if_waiting()
   }
   if (digitalRead(SEND_DISABLE_PIN) == 0)
   {
+    if (SendVersion && QueueFill() < QUEUESIZE - (int)sizeof(VERSION_MSG))
+       {
+       SendVersion = false;
+       AddToSendBuffer(VERSION_MSG);
+       }
     setLastSyncTime(millis());
     LED_Arduino_signal_detected |= 1;
   }
@@ -567,6 +578,8 @@ void SPI_Sleep_and_Wakeup()
 
 //-----------
 void loop(){
+  Poll_Identity();
+
 //-----------
 
     // Check for any received LNet packets
@@ -618,7 +631,11 @@ void loop(){
     }
   }
 
-  if (Use_RS232) Transmit_Sendchar_if_waiting();
+  if (Use_RS232)
+     {
+     Check_Break();
+     Transmit_Sendchar_if_waiting();
+     }
 
 #if defined(USE_SPI_SLAVE) && USE_SPI_SLAVE>0                                                                                           // 15.05.20:
   static uint8_t Show_Message_Once = 1;
@@ -647,5 +664,6 @@ void loop(){
     digitalWrite(BUF_GATE_PIN, 1); // disable the external buffer gate for the TX pin                        // 18.10.20:
     Serial.end(); // disable the serial port to be able to flash the LED-Arduino.
     DisableSerial = SERIAL_DISABLED;
+    Serial_Listen();
   }
 }

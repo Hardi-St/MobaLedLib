@@ -46,9 +46,12 @@ Revision History :
 01.05.23:  - synchronize code with DCC version
            - add signal loss detection
            Versions 1.5
+26.12.26:  - Send the version to the LED Arduino ("!SX  1.60") at startup and if a break is
+             received from the PC (Juergen)
+           Versions 1.60
 */
 
-#define SKETCH_VERSION "1.5"
+#define SKETCH_VERSION "1.60"
 
 #if defined(USE_SPI_SLAVE) && USE_SPI_SLAVE>0                                                                                             // 13.05.20:
   #include<SPI.h>
@@ -209,6 +212,10 @@ void printf_proc(const __FlashStringHelper *format, ...)
      Serial.print(buf);
      }
 }
+#define RA_TAG   "SX "
+#define RA_TYPE  "SX_INTERFACE"
+#include "Right_Arduino_Serial.h"   // Check_Break(), Serial_Listen(), Poll_Identity()
+
 //---------------------------------
 void Transmit_Sendchar_if_waiting()
 //---------------------------------
@@ -235,6 +242,11 @@ void Transmit_Sendchar_if_waiting()
 
     if (digitalRead(SEND_DISABLE_PIN) == 0)
       {
+      if (SendVersion && QueueFill() < QUEUESIZE - (int)sizeof(VERSION_MSG))
+         {
+         SendVersion = false;
+         AddToSendBuffer(VERSION_MSG);
+         }
       setLastSyncTime(millis());
       LED_Arduino_signal_detected |= 1;
       } 
@@ -507,6 +519,8 @@ void Process_Status_and_Error_LED()                                             
 
 //-----------
 void loop() {
+  Poll_Identity();
+
 //-----------
   // check selectrix channels for changes
   uint32_t LastT = millis();
@@ -526,7 +540,11 @@ void loop() {
     sx.ClearBit(0,0);
   }
   while (millis()-LastT < 77) {
-  if (Use_RS232) Transmit_Sendchar_if_waiting();
+  if (Use_RS232)
+     {
+     Check_Break();
+     Transmit_Sendchar_if_waiting();
+     }
 
   #if defined(USE_SPI_SLAVE) && USE_SPI_SLAVE>0                                                                                           // 15.05.20:
     static uint8_t Show_Message_Once = 1;
@@ -552,5 +570,6 @@ void loop() {
      digitalWrite(BUF_GATE_PIN, 1); // disable the external buffer gate for the TX pin                        // 18.10.20:
      Serial.end(); // disable the serial port to be able to flash the LED-Arduino.
      DisableSerial = SERIAL_DISABLED;
+     Serial_Listen();
      }
 }
