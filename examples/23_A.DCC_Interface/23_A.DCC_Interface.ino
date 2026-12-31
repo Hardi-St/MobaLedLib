@@ -197,9 +197,11 @@ Revision History :
 26.12.26: - Send the version to the LED Arduino ("!DCC 1.62") at startup and if a break is
              received from the PC (Juergen)
            Versions 1.62
+31.12.26: - A full send buffer drops only the new message, the waiting messages are kept (Juergen)
+           Versions 1.63
 
 */
-#define SKETCH_VERSION "1.62"
+#define SKETCH_VERSION "1.63"
 
 #include "MobaLedLib.h"
 
@@ -347,11 +349,15 @@ void AddToSendBuffer(const char *s)
 //---------------------------------
 // Attention this is called in the interrupt
 {
+    if (strlen(s) > sizemask - QueueFill()) // buffer overflow: drop the new message, keep the waiting ones    // 31.12.26:
+        {
+        if (Error < 16) Error += 2;
+        return;
+        }
     while (*s)
         {
         *wp++ = *s++;
         if (wp >= EndSendBuffer) wp = SendBuffer;
-        if (wp == rp) if (Error < 16) Error += 2; // buffer overflow
         }
     if (DisableSerial != SERIAL_DISABLED) DisableSerial = millis() + 10 * QueueFill();
 }
