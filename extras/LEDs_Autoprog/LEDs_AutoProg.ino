@@ -292,6 +292,13 @@
 
 #ifndef ESP32  // The pin is not used by the ESP                                                              // 30.10.20: Juergen
   #define SEND_DISABLE_PIN    A1 // Pin A1 is used to stop the DCC, Selectrix, ... Arduino from sending RS232 characters
+  #ifdef __AVR__                                                                                              // 02.01.27:
+    #define SEND_DISABLE_SETUP()    FastPin<SEND_DISABLE_PIN>::setOutput()                                    // 02.01.27:
+    #define SEND_DISABLE_WRITE(On)  { if (On) FastPin<SEND_DISABLE_PIN>::hi(); else FastPin<SEND_DISABLE_PIN>::lo(); }// 02.01.27:
+  #else                                                                                                       // 02.01.27:
+    #define SEND_DISABLE_SETUP()    pinMode(SEND_DISABLE_PIN, OUTPUT)                                         // 02.01.27:
+    #define SEND_DISABLE_WRITE(On)  digitalWrite(SEND_DISABLE_PIN, On)                                        // 02.01.27:
+  #endif                                                                                                      // 02.01.27:
 #endif
 
 #ifdef ESP32                                                                                                  // 30.10.20: Juergen
@@ -540,7 +547,28 @@ MobaLedLib_Prepare();
 #define MobaLedLib (*pMobaLedLib)
 
 #if defined LED_HEARTBEAT_PIN && LED_HEARTBEAT_PIN >= 0
+  #ifdef __AVR__                                                                                              // 02.01.27:
+    // Like LED_Heartbeat_C of the MobaLedLib but with a fixed pin: doesn't need digitalWrite() and digitalRead()
+    class Fast_Heartbeat_C                                                                                    // 02.01.27:
+    {
+    public:
+      Fast_Heartbeat_C() { FastPin<LED_HEARTBEAT_PIN>::setOutput(); }
+      void Update(uint16_t Period = 1000)
+      {
+        uint8_t t4 = millis()>>2;
+        if ((uint8_t)(t4 - HB_Time) >= Period/8)
+           {
+           HB_Time = t4;
+           FastPin<LED_HEARTBEAT_PIN>::toggle();
+           }
+      }
+    private:
+      uint8_t HB_Time = 0;
+    };
+    Fast_Heartbeat_C LED_HeartBeat;                                                                           // 02.01.27:
+  #else                                                                                                       // 02.01.27:
   LED_Heartbeat_C LED_HeartBeat(LED_HEARTBEAT_PIN); // Initialize the heartbeat LED which is flashing if the program runs.
+  #endif                                                                                                      // 02.01.27:
 #endif
 
 #if defined USE_SPI_COM || defined USE_COMM_INTERFACE                                                         // 12.11.20 Juergen use second buffer for DCC interface communication
@@ -603,24 +631,56 @@ void Set_Input(inch_t channel, uint8_t On)                                      
 }
 
 
+#if defined RECEIVE_LED_COLOR_PER_RS232 || defined USE_RS232_OR_SPI_AS_INPUT                                  // 02.01.27: Juergen
+//-----------------------------------------------------------------------------
+uint8_t Read_Numbers(const char *p, uint8_t Base, uint16_t *Values, uint8_t Max)                              // 02.01.27:
+//-----------------------------------------------------------------------------
+// Reads up to Max numbers (base 10 or 16) separated by spaces and returns the count of numbers read.
+// Replaces sscanf which needs about 1.8 kByte flash on the Nano.
+{
+  uint8_t Cnt = 0;
+  while (Cnt < Max)
+     {
+     while (*p == ' ') p++;
+     const char *Start = p;
+     uint16_t Val = 0;
+     for (;; p++)
+         {
+         uint8_t Digit = *p - '0';
+         if (Digit > 9)
+            {
+            Digit = (*p | 0x20) - 'a';     // upper and lower case letters
+            if (Digit > 5) break;
+            Digit += 10;
+            }
+         if (Digit >= Base) break;
+         Val = Val * Base + Digit;
+         }
+     if (p == Start) break;                // no number
+     Values[Cnt++] = Val;
+     }
+  return Cnt;
+}
+#endif
+
 #ifdef RECEIVE_LED_COLOR_PER_RS232
 //-------------------------------------
 void Proc_Color_Cmd(const char *Buffer)                                                                       // 03.11.19:
 //-------------------------------------
 {
-  int Led, r, g, b, Leds, cnt;
   // #Lll rr gg bb nn
-  if ((cnt = sscanf(Buffer, "L %x %x %x %x %x", &Led, &r, &g, &b, &Leds)) == 5)
+  uint16_t Val[5];                         // Led, r, g, b, number of LEDs                                    // 02.01.27:
+  uint8_t cnt = Read_Numbers(Buffer+1, 16, Val, 5);                                                           // 02.01.27:
+  if (cnt == 5)
        {
-       //Serial.print("#L:"); Serial.print(Led);Serial.print(" r="); Serial.print(r); Serial.print(" g="); Serial.print(g); Serial.print(" b="); Serial.print(g); Serial.print(" Leds="); Serial.println(Leds);
-       for (int i = Led; i < NUM_LEDS && i < Led+Leds; i++)    // 20.01.21:  Old: "i <= 255 && ..": Prevent crash if "Alle LEDs aus" is pressed in Farbtest.
+       for (uint16_t i = Val[0]; i < NUM_LEDS && Val[4] > 0; i++, Val[4]--)                                   // 02.01.27: the number may be up to FFFF ("Alle LEDs aus")
            {
-           leds[i].r = r;
-           leds[i].g = g;
-           leds[i].b = b;
+           leds[i].r = Val[1];
+           leds[i].g = Val[2];
+           leds[i].b = Val[3];
            }
        }
-  else { Serial.print(F("#Wrong Cnt:'")); Serial.print(Buffer); Serial.print(F("':")); Serial.println(cnt); }
+  else { Serial.print(F("#Wrong Cnt:'")); Serial.print(Buffer); Serial.print(F("':")); Serial.println((char)('0' + cnt)); } // 02.01.27:
 
   //Serial.println(Buffer); //
 }
@@ -638,7 +698,7 @@ void Receive_LED_Color_per_RS232()                                              
 //--------------------------------
 {
 #ifdef SEND_DISABLE_PIN
-  if (Send_Disable_Pin_Active) digitalWrite(SEND_DISABLE_PIN, 1); // Tell the DCC Arduino to be quiet         // 13.05.20:  Added: if (Send_Disable_Pin_Active)
+  if (Send_Disable_Pin_Active) SEND_DISABLE_WRITE(1); // Tell the DCC Arduino to be quiet         // 13.05.20:  Added: if (Send_Disable_Pin_Active)
 #endif
   char Buffer[20] = "";
   unsigned long lastLEDUpdate = 0;
@@ -741,7 +801,7 @@ void Receive_LED_Color_per_RS232()                                              
   //#define GEN_BUTTON_RELEASE                                                        // 13.12.22: Juergen - disable GEN_BUTTON_RELEASE by default
   #ifdef GEN_BUTTON_RELEASE
     inch_t   LastChannel;
-    uint32_t LastTime = 0;
+    uint16_t LastTime = 0;                 // lower 16 bit of millis(), 0 = no button pressed                 // 02.01.27:
   #endif
 
 
@@ -754,7 +814,7 @@ void Receive_LED_Color_per_RS232()                                              
      #endif
      //Serial.print(F("Update_InputCh_if_Addr_exists ")); Serial.println(ReceivedAddr); // Debug
 
-     uint16_t Channel = DCC_INPSTRUCT_START;
+     inch_t Channel = DCC_INPSTRUCT_START;
 #if defined(MLL_EXTENSIONS_COUNT) && defined (USE_EXTENSIONS_V2)
      ReceivedAddr = extensions.onAccessoryCommand(MobaLedLib, ReceivedAddr, Direction, OutputPower, Channel, Ext_Addr, sizeof(Ext_Addr)); if (ReceivedAddr==0) return;
 #endif
@@ -805,7 +865,8 @@ void Receive_LED_Color_per_RS232()                                              
                                if (OutputPower)
                                   {
                                   if (LastTime && LastChannel != Channel) Set_Input(LastChannel, 0); // Send release // 18.04.23: Juergen call helper function
-                                  LastTime = millis();
+                                  LastTime = millis();                                                        // 02.01.27:
+                                  if (LastTime == 0) LastTime--;         // 0 means: no button pressed        // 02.01.27:
                                   LastChannel = Channel;
                                   }
                              #endif
@@ -1053,7 +1114,8 @@ uint8_t Handle_Command(uint8_t Type, const uint8_t* arguments, bool process)
    #else                                                                                                            // 27.12.26:
      uint8_t status = PERSISTENCE_READ(EEPromAddr);
      uint8_t InCnt = Options & InCnt_MSK;
-     if (status > (1 << InCnt))
+     // Push button: number below InCnt. On/Off: no bits without an input (with 8 or more inputs every byte is valid)   // 02.01.27: Juergen
+     if ((Options & IS_PULSE) == IS_PULSE ? status >= InCnt : (InCnt < 8 && (status >> InCnt)))                          // 02.01.27:
         {
         #if defined(DEBUG_STORE_STATUS) && 1
           { char s[80]; sprintf(s, " don't restore state, stored status for InCh %d@EEAdr %d=%d is invalid", TargetValueId, EEPromAddr, status); Serial.println(s); Serial.flush();} // Debug
@@ -1143,7 +1205,7 @@ uint8_t Handle_Command(uint8_t Type, const uint8_t* arguments, bool process)
 
 			send_buffer[0]=0xD0;
 			send_buffer[1]=SEND_LEN;
-			for (uint8_t i=0;;) {                                                       // align to 7 bits
+			for (uint16_t i=0;;) {                                                      // align to 7 bits (Issue 422: uint16_t, uint8_t lief bei mehr als 252 Eingaengen ueber)
 				outByte = outByte<<1;
 				if ((MobaLedLib.Get_Input(START_SEND_INPUTS+i) & 0x01) && i<TOTAL_SEND_INPUTS)
 					outByte |= 1;
@@ -1170,21 +1232,19 @@ uint8_t Handle_Command(uint8_t Type, const uint8_t* arguments, bool process)
    void Proc_Buffer(char *Buffer)                                                                             // 13.05.20:  Added: Buffer
    //----------------------------
    {
-     uint16_t Addr, Direction, OutputPower, State;
+     uint16_t Val[3];                                                                                         // 02.01.27:
 #if defined COMMANDS_DEBUG
      Serial.print("Buffer received:"); Serial.println(Buffer); // Debug
 #endif
      switch (*Buffer)
        {
-     //case '@': if (sscanf(Buffer+1, "%i %x %x", &Addr, &Direction, &OutputPower) == 3)                      // 28.11.20: Old
-       case '@': if (sscanf(Buffer+1, "%" SCNu16 " %" SCNu16 " %" SCNu16, &Addr, &Direction, &OutputPower) == 3)
+       case '@': if (Read_Numbers(Buffer+1, 10, Val, 3) == 3)     // Addr, Direction, OutputPower             // 02.01.27:
                     {
-                    Update_InputCh_if_Addr_exists(Addr+ADDR_OFFSET, Direction, OutputPower);                  // 02.01.22:  remove ADDR_OFFSET, move offset handling to Update_InputCh_if_Addr_exists
+                    Update_InputCh_if_Addr_exists(Val[0]+ADDR_OFFSET, Val[1], Val[2]);                        // 02.01.22:  remove ADDR_OFFSET, move offset handling to Update_InputCh_if_Addr_exists
                     return ;
                     }
                  break;
-     //case '$': if (sscanf(Buffer+1, "%i %x", &Addr, &State) == 2)                                           // 28.11.20: Old
-       case '$': if (sscanf(Buffer+1, "%" SCNu16 " %" SCNu16, &Addr, &State) == 2)
+       case '$': if (Read_Numbers(Buffer+1, 10, Val, 2) == 2)     // Addr, State                              // 02.01.27:
                     {
                     // Not implemented yet
                     return;
@@ -1195,7 +1255,7 @@ uint8_t Handle_Command(uint8_t Type, const uint8_t* arguments, bool process)
                  return;
 #endif
        }
-     Serial.println(" Parse Error");
+     Serial.println(F(" Parse Error"));                                                                       // 02.01.27:
    }
 #endif
 
@@ -1341,7 +1401,7 @@ uint8_t Handle_Command(uint8_t Type, const uint8_t* arguments, bool process)
    // For tests with the serial monitor use "Neue Zeile" instead of "Zeilenumbruch (CR)"
    {
      #if defined(GEN_BUTTON_RELEASE) && defined(USE_EXT_ADDR)                           // 16.04.23: Juergen - add check for USE_EXT_ADDR
-       if (LastTime && millis()-LastTime > 400) // Use 1100 if no repeat is wanted
+       if (LastTime && (uint16_t)((uint16_t)millis()-LastTime) > 400) // Use 1100 if no repeat is wanted
           {
           Set_Input(LastChannel, 0); // Send release                                    // 18.04.23: Juergen call helper function
           LastTime = 0;
@@ -1577,7 +1637,12 @@ void setup(){
   }
 #endif
 
+  #ifdef __AVR__                          // fixed memory instead of heap: malloc() and free() are not needed // 02.01.27:
+    static uint8_t MobaLedLib_Mem[sizeof(MobaLedLib_C)] __attribute__((aligned));                             // 02.01.27:
+    pMobaLedLib = new (MobaLedLib_Mem) MobaLedLib_C(leds, sizeof(leds)/sizeof(CRGB), Config, Config_RAM, sizeof(Config_RAM)// 02.01.27:
+  #else                                                                                                       // 02.01.27:
   MobaLedLibPtr_CreateEx(leds
+  #endif                                                                                                      // 02.01.27:
 #if _USE_STORE_STATUS
   #if defined(ENABLE_STORE_STATUS)                                                                             // 19.05.20: Juergen
     , On_Callback
@@ -1643,8 +1708,8 @@ void setup(){
 
 
   #if defined USE_RS232_OR_SPI_AS_INPUT && defined SEND_DISABLE_PIN
-    pinMode(SEND_DISABLE_PIN, OUTPUT);
-    digitalWrite(SEND_DISABLE_PIN, 0);
+    SEND_DISABLE_SETUP();                                                                                     // 02.01.27:
+    SEND_DISABLE_WRITE(0);                                                                                    // 02.01.27:
   #endif
 
   #ifdef USE_CAN_AS_INPUT
@@ -1761,7 +1826,7 @@ void setup(){
   #endif
 
 #ifdef __AVR__                                                                                                // 18.01.24 Juergen speed up ESP boot time
-  if (millis() < 1500) delay(1500 - millis()); // Wait to prevent flickering if the Arduino is detected from the excel program  // 05.05.20:
+  while (millis() < 1500);  // Wait to prevent flickering if the Arduino is detected from the excel program   // 02.01.27:
 #endif
 
 #if  USE_NEW_LED_ARRAY                                                                                        // 30.10.20:
@@ -2239,6 +2304,8 @@ void Set_Mainboard_LEDs()
     if (millis() - Last_Time_Update >= Period)   // Differenz: gilt auch über den Überlauf                     // 27.12.26:
        {
        Last_Time_Update += Period;                                                                             // 27.12.26:
+       uint32_t Late = millis() - Last_Time_Update;                                                            // 02.01.27: Juergen
+       if (Late > 1000 && Late > Period) Last_Time_Update = millis(); // long pause (color test): don't catch up  // 02.01.27:
        if (DayState == SunSet)
             {
             if (Darkness < 255)
@@ -2445,7 +2512,7 @@ void MLLMainLoop(){
   #endif
 
   #if defined USE_RS232_OR_SPI_AS_INPUT && defined SEND_DISABLE_PIN
-    if (Send_Disable_Pin_Active) digitalWrite(SEND_DISABLE_PIN, 1);  // Stop the sending of the DCC-Arduino because the RS232 interrupts are not processed during the FastLED.show() command  // 13.05.20:  Added: if (Send_Disable_Pin_Active)
+    if (Send_Disable_Pin_Active) SEND_DISABLE_WRITE(1);  // Stop the sending of the DCC-Arduino because the RS232 interrupts are not processed during the FastLED.show() command  // 13.05.20:  Added: if (Send_Disable_Pin_Active)
   #endif
 
   #if defined TEST_TOGGLE_BUTTONS || defined TEST_PUSH_BUTTONS
@@ -2472,7 +2539,7 @@ void MLLMainLoop(){
 
 
   #if defined USE_RS232_OR_SPI_AS_INPUT && defined SEND_DISABLE_PIN
-    if (Send_Disable_Pin_Active) digitalWrite(SEND_DISABLE_PIN, 0);  // Allow the sending of the DCC commands again  // 13.05.20:  Added: if (Send_Disable_Pin_Active)
+    if (Send_Disable_Pin_Active) SEND_DISABLE_WRITE(0);  // Allow the sending of the DCC commands again  // 13.05.20:  Added: if (Send_Disable_Pin_Active)
   #endif
 
   #if defined READ_LDR && defined READ_LDR_DEBUG
