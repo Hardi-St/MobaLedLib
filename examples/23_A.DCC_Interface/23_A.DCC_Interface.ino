@@ -194,9 +194,14 @@ Revision History :
            Versions 1.6
 27.04.23: - Improve signal loss detection
            Versions 1.61
+26.12.26: - Send the version to the LED Arduino ("!DCC 1.62") at startup and if a break is
+             received from the PC (Juergen)
+           Versions 1.62
+31.12.26: - A full send buffer drops only the new message, the waiting messages are kept (Juergen)
+           Versions 1.63
 
 */
-#define SKETCH_VERSION "1.61"
+#define SKETCH_VERSION "1.63"
 
 #include "MobaLedLib.h"
 
@@ -344,11 +349,15 @@ void AddToSendBuffer(const char *s)
 //---------------------------------
 // Attention this is called in the interrupt
 {
+    if (strlen(s) > sizemask - QueueFill()) // buffer overflow: drop the new message, keep the waiting ones    // 31.12.26:
+        {
+        if (Error < 16) Error += 2;
+        return;
+        }
     while (*s)
         {
         *wp++ = *s++;
         if (wp >= EndSendBuffer) wp = SendBuffer;
-        if (wp == rp) if (Error < 16) Error += 2; // buffer overflow
         }
     if (DisableSerial != SERIAL_DISABLED) DisableSerial = millis() + 10 * QueueFill();
 }
@@ -390,6 +399,17 @@ void printf_proc(const __FlashStringHelper *format, ...)
      }
 }
 
+#define RA_TAG   "DCC"
+#if GEN_BUTTON_RELEASE_COM==GEN_OFF                // the variant is part of the version message
+  #define RA_MODE "O"
+#elif GEN_BUTTON_RELEASE_COM==GEN_AUTOMATIC
+  #define RA_MODE "A"
+#else
+  #define RA_MODE "N"
+#endif
+#define RA_TYPE  "DCC_INTERFACE"
+#include "Right_Arduino_Serial.h"   // Check_Break(), Serial_Listen(), Poll_Identity()
+
 //---------------------------------
 void Transmit_Sendchar_if_waiting()
 //---------------------------------
@@ -415,6 +435,11 @@ void Transmit_Sendchar_if_waiting()
          }
     if (digitalRead(SEND_DISABLE_PIN) == 0)
       {
+      if (SendVersion && QueueFill() < QUEUESIZE - (int)sizeof(VERSION_MSG))
+         {
+         SendVersion = false;
+         AddToSendBuffer(VERSION_MSG);
+         }
       setLastSyncTime(millis());
       LED_Arduino_signal_detected |= 1;
       }
@@ -724,6 +749,8 @@ void Process_Status_and_Error_LED()                                             
 
 //-----------
 void loop(){
+  Poll_Identity();
+
 //-----------
     if (release_mode!=0)
     {
@@ -781,7 +808,11 @@ void loop(){
 #endif  
   Dcc.process(); // You MUST call the NmraDcc.process() method frequently from the Arduino loop() function for correct library operation
 
-  if (Use_RS232) Transmit_Sendchar_if_waiting();
+  if (Use_RS232)
+     {
+     Check_Break();
+     Transmit_Sendchar_if_waiting();
+     }
 
   #if defined(USE_SPI_SLAVE) && USE_SPI_SLAVE>0                                                                                           // 15.05.20:
     static uint8_t Show_Message_Once = 1;
@@ -808,6 +839,7 @@ void loop(){
      digitalWrite(BUF_GATE_PIN, 1); // disable the external buffer gate for the TX pin                        // 18.10.20:
      Serial.end(); // disable the serial port to be able to flash the LED-Arduino.
      DisableSerial = SERIAL_DISABLED;
+     Serial_Listen();
      }
 
   LED_HeartBeat.Update();
